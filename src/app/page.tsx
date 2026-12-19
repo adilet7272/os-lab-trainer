@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlgorithmControls } from '@/components/AlgorithmControls';
 import { GanttChart } from '@/components/GanttChart';
 import { MetricsTable } from '@/components/MetricsTable';
+import { PageReplacementView } from '@/components/PageReplacementView';
 import { ProcessInputPanel } from '@/components/ProcessInputPanel';
 import { RaceModeView } from '@/components/RaceModeView';
 import { StepPlayer } from '@/components/StepPlayer';
@@ -33,7 +34,9 @@ export default function Home() {
   const [priorityOrder, setPriorityOrder] =
     useState<PriorityOrder>('lower_is_higher');
   const [raceMode, setRaceMode] = useState(false);
-  const [activeTab, setActiveTab] = useState<'simulator' | 'race' | 'trainer'>('simulator');
+  const [activeTab, setActiveTab] = useState<
+    'simulator' | 'memory' | 'race' | 'trainer'
+  >('simulator');
   const [currentTick, setCurrentTick] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +117,14 @@ export default function Home() {
             className={activeTab === 'simulator' ? 'active' : ''}
             onClick={() => setActiveTab('simulator')}
           >
-            Симулятор и плеер
+            Симулятор
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'memory' ? 'active' : ''}
+            onClick={() => setActiveTab('memory')}
+          >
+            Память
           </button>
           <button
             type="button"
@@ -141,7 +151,9 @@ export default function Home() {
           </div>
         )}
 
-        {activeTab === 'trainer' ? (
+        {activeTab === 'memory' ? (
+          <PageReplacementView />
+        ) : activeTab === 'trainer' ? (
           <TrainerView />
         ) : activeTab === 'race' ? (
           <div className="space-y-4">

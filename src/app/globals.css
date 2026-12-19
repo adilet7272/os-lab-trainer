@@ -663,6 +663,203 @@ select.number-input {
   color: #ef8aa3;
 }
 
+.page-reference-input {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  border: 1px solid rgba(156, 183, 193, 0.16);
+  border-radius: 8px;
+  background: #0a1422;
+  color: #edf4f7;
+  padding: 10px 11px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.page-reference-input::placeholder {
+  color: #5f7380;
+}
+
+.page-current-card,
+.page-frames-card {
+  border: 1px solid rgba(156, 183, 193, 0.1);
+  border-radius: 10px;
+  background: #0a1422;
+  padding: 14px;
+}
+
+.page-current-number {
+  display: inline-flex;
+  width: 48px;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(139, 124, 246, 0.3);
+  border-radius: 9px;
+  background: rgba(139, 124, 246, 0.1);
+  color: #c7bfff;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 1.5rem;
+  font-weight: 850;
+}
+
+.page-outcome {
+  border-radius: 999px;
+  padding: 6px 9px;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.page-outcome.hit {
+  background: rgba(182, 214, 106, 0.1);
+  color: #b6d66a;
+}
+
+.page-outcome.fault {
+  background: rgba(239, 106, 138, 0.1);
+  color: #ef8aa3;
+}
+
+.evicted-label {
+  margin-top: 10px;
+  color: #ef8aa3;
+  font-size: 0.72rem;
+}
+
+.clock-pointer {
+  color: #ffc184;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.65rem;
+}
+
+.frame-cell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 80px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid rgba(54, 197, 189, 0.18);
+  border-radius: 8px;
+  background: rgba(54, 197, 189, 0.045);
+}
+
+.frame-cell > span {
+  color: #78909d;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.6rem;
+}
+
+.frame-cell strong {
+  color: #a6eee8;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 1.2rem;
+}
+
+.frame-cell small {
+  position: absolute;
+  bottom: 4px;
+  color: #ffc184;
+  font-size: 0.55rem;
+}
+
+.frame-cell.pointer {
+  border-color: rgba(255, 159, 67, 0.52);
+  background: rgba(255, 159, 67, 0.08);
+}
+
+.frame-cell.pointer strong {
+  color: #ffc184;
+}
+
+.page-player-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid rgba(156, 183, 193, 0.08);
+  padding: 12px;
+}
+
+.page-player-controls .tick-slider {
+  grid-column: 1 / -1;
+}
+
+.page-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid rgba(156, 183, 193, 0.12);
+  border-radius: 10px;
+  background: rgba(156, 183, 193, 0.08);
+}
+
+.page-summary-strip > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  background: #111f30;
+  padding: 11px 12px;
+}
+
+.page-summary-strip span {
+  overflow: hidden;
+  color: #78909d;
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.page-summary-strip strong {
+  color: #edf4f7;
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 1.1rem;
+}
+
+.page-summary-strip .fault-text {
+  color: #ef8aa3;
+}
+
+.page-summary-strip .hit-text {
+  color: #b6d66a;
+}
+
+.page-comparison-table {
+  min-width: 460px;
+}
+
+.belady-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid rgba(255, 159, 67, 0.22);
+  border-radius: 11px;
+  background: linear-gradient(110deg, rgba(255, 159, 67, 0.08), #111f30 68%);
+  padding: 14px 16px;
+}
+
+.belady-result {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: rgba(156, 183, 193, 0.1);
+  color: #9aabb4;
+  padding: 7px 10px;
+  font-size: 0.67rem;
+  font-weight: 800;
+}
+
+.belady-result.detected {
+  background: rgba(255, 159, 67, 0.14);
+  color: #ffc184;
+}
+
 @media (max-width: 639px) {
   .formula-grid {
     grid-template-columns: 1fr;
@@ -686,12 +883,12 @@ select.number-input {
   }
 
   .mobile-tabs {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .mobile-tabs button {
-    padding: 0 4px;
-    font-size: 0.68rem;
+    padding: 0 2px;
+    font-size: 0.62rem;
   }
 
   .new-task-button {
@@ -700,6 +897,18 @@ select.number-input {
 
   .reference-button {
     width: 100%;
+  }
+
+  .page-summary-strip > div {
+    padding: 9px 7px;
+  }
+
+  .page-summary-strip span {
+    font-size: 0.55rem;
+  }
+
+  .page-summary-strip strong {
+    font-size: 0.95rem;
   }
 }
 
