@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 
@@ -8,12 +8,24 @@ interface PdfExportButtonProps {
   children: ReactNode;
 }
 
-export function PdfExportButton({ children }: PdfExportButtonProps) {
-  const [printRoot, setPrintRoot] = useState<HTMLElement | null>(null);
+function subscribeToPrintRoot(): () => void {
+  return () => {};
+}
 
-  useEffect(() => {
-    setPrintRoot(document.getElementById('print-root'));
-  }, []);
+function getPrintRootSnapshot(): HTMLElement | null {
+  return document.getElementById('print-root');
+}
+
+function getServerPrintRootSnapshot(): null {
+  return null;
+}
+
+export function PdfExportButton({ children }: PdfExportButtonProps) {
+  const printRoot = useSyncExternalStore(
+    subscribeToPrintRoot,
+    getPrintRootSnapshot,
+    getServerPrintRootSnapshot,
+  );
 
   return (
     <>

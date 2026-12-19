@@ -30,8 +30,14 @@ export function PageReplacementView() {
   const [referenceText, setReferenceText] = useState(defaultReferences);
   const [frameCount, setFrameCount] = useState(3);
   const [algorithm, setAlgorithm] = useState<PageReplacementAlgorithm>('FIFO');
-  const [currentStep, setCurrentStep] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
+  const [playerState, setPlayerState] = useState({
+    key: '',
+    step: 0,
+    playing: false,
+  });
+  const playbackKey = JSON.stringify([referenceText, frameCount, algorithm]);
+  const currentStep =
+    playerState.key === playbackKey ? playerState.step : 0;
 
   const simulation = useMemo<
     | { result: PageReplacementResult; referenceString: number[]; error: null }
@@ -61,23 +67,29 @@ export function PageReplacementView() {
     [simulation, frameCount],
   );
 
-  useEffect(() => {
-    setCurrentStep(0);
-    setIsPlaying(false);
-  }, [referenceText, frameCount, algorithm]);
+  const isPlaying =
+    playerState.key === playbackKey &&
+    playerState.playing &&
+    simulation.result !== null &&
+    currentStep < simulation.result.trace.length - 1;
 
   useEffect(() => {
-    if (!isPlaying || !simulation.result) return;
-    if (currentStep >= simulation.result.trace.length - 1) {
-      setIsPlaying(false);
-      return;
-    }
-    const timer = window.setTimeout(
-      () => setCurrentStep((step) => step + 1),
-      650,
-    );
+    const result = simulation.result;
+    if (!isPlaying || !result) return;
+    const timer = window.setTimeout(() => {
+      setPlayerState((current) => {
+        if (current.key !== playbackKey || !current.playing) return current;
+        return {
+          ...current,
+          step: Math.min(current.step + 1, result.trace.length - 1),
+        };
+      });
+    }, 650);
     return () => window.clearTimeout(timer);
-  }, [isPlaying, currentStep, simulation]);
+  }, [isPlaying, currentStep, simulation, playbackKey]);
+  const lastStep = simulation.result
+    ? simulation.result.trace.length - 1
+    : 0;
 
   return (
     <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -159,8 +171,27 @@ export function PageReplacementView() {
               algorithm={algorithm}
               currentStep={currentStep}
               isPlaying={isPlaying}
-              onStepChange={setCurrentStep}
-              onPlayingChange={setIsPlaying}
+              onStepChange={(step) =>
+                setPlayerState({
+                  key: playbackKey,
+                  step,
+                  playing: false,
+                })
+              }
+              onPlayingChange={(playing) =>
+                setPlayerState((current) => {
+                  const step =
+                    current.key === playbackKey ? current.step : 0;
+                  return {
+                    key: playbackKey,
+                    step:
+                      playing && step >= lastStep
+                        ? 0
+                        : step,
+                    playing,
+                  };
+                })
+              }
             />
             <PageComparisonView
               referenceString={simulation.referenceString}

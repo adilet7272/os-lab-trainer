@@ -21,7 +21,7 @@ export interface TickEvent {
   reason: string;
 }
 
-export interface TraceStep extends TickEvent {}
+export type TraceStep = TickEvent;
 
 export interface GanttSegment {
   processId: string | null;

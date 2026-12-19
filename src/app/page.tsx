@@ -38,40 +38,66 @@ export default function Home() {
   const [activeTab, setActiveTab] = useState<
     'simulator' | 'memory' | 'race' | 'trainer'
   >('simulator');
-  const [currentTick, setCurrentTick] = useState(0);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [playerState, setPlayerState] = useState({
+    key: '',
+    tick: 0,
+    playing: false,
+  });
+  const simulationKey = JSON.stringify([
+    processes,
+    algorithm,
+    quantum,
+    tieBreakingRule,
+    priorityOrder,
+  ]);
+  const currentTick =
+    playerState.key === simulationKey ? playerState.tick : 0;
 
-  const result = useMemo<SimulationResult | null>(() => {
+  const { result, error } = useMemo((): {
+    result: SimulationResult | null;
+    error: string | null;
+  } => {
     try {
-      setError(null);
-      return simulateCpuScheduling(processes, {
-        algorithm,
-        quantum,
-        preemptive: true,
-        tieBreakingRule,
-        priorityOrder,
-      });
+      return {
+        result: simulateCpuScheduling(processes, {
+          algorithm,
+          quantum,
+          preemptive: true,
+          tieBreakingRule,
+          priorityOrder,
+        }),
+        error: null,
+      };
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Не удалось запустить симуляцию');
-      return null;
+      return {
+        result: null,
+        error:
+          caught instanceof Error
+            ? caught.message
+            : 'Не удалось запустить симуляцию',
+      };
     }
   }, [processes, algorithm, quantum, tieBreakingRule, priorityOrder]);
 
-  useEffect(() => {
-    setCurrentTick(0);
-    setIsPlaying(false);
-  }, [processes, algorithm, quantum, tieBreakingRule, priorityOrder]);
+  const isPlaying =
+    playerState.key === simulationKey &&
+    playerState.playing &&
+    result !== null &&
+    currentTick < result.trace.length - 1;
 
   useEffect(() => {
     if (!isPlaying || !result) return;
-    if (currentTick >= result.trace.length - 1) {
-      setIsPlaying(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setCurrentTick((tick) => tick + 1), 650);
+    const timer = window.setTimeout(() => {
+      setPlayerState((current) => {
+        if (current.key !== simulationKey || !current.playing) return current;
+        return {
+          ...current,
+          tick: Math.min(current.tick + 1, result.trace.length - 1),
+        };
+      });
+    }, 650);
     return () => window.clearTimeout(timer);
-  }, [isPlaying, currentTick, result]);
+  }, [isPlaying, currentTick, result, simulationKey]);
 
   const raceResults = useMemo<Partial<Record<AlgorithmType, SimulationResult>>>(() => {
     if (!raceMode) return {};
@@ -259,11 +285,23 @@ export default function Home() {
                     trace={result.trace}
                     currentTick={currentTick}
                     isPlaying={isPlaying}
-                    onTickChange={(tick) => {
-                      setCurrentTick(tick);
-                      setIsPlaying(false);
-                    }}
-                    onPlayingChange={setIsPlaying}
+                    onTickChange={(tick) =>
+                      setPlayerState({
+                        key: simulationKey,
+                        tick,
+                        playing: false,
+                      })
+                    }
+                    onPlayingChange={(playing) =>
+                      setPlayerState({
+                        key: simulationKey,
+                        tick:
+                          playing && result && currentTick >= result.trace.length - 1
+                            ? 0
+                            : currentTick,
+                        playing,
+                      })
+                    }
                   />
                   <MetricsTable result={result} />
                 </>
