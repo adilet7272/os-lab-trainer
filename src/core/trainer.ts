@@ -1,7 +1,9 @@
 import { simulateCpuScheduling } from './cpuScheduling';
 import { simulatePageReplacement } from './pageReplacement';
+import { gradeStepCandidates } from './advancedGrading';
 import type {
   AlgorithmType,
+  GanttSegment,
   PageReplacementAlgorithm,
   PageReplacementResult,
   ProcessInput,
@@ -9,6 +11,8 @@ import type {
   SimulationResult,
   TieBreakingRule,
 } from './types';
+import type { StepCandidate } from './advancedGrading';
+import type { GradingReport } from './gradingTypes';
 
 export type TrainerTopic = 'CPU Scheduling' | 'Page Replacement';
 export type TrainerDifficulty = 'base' | 'exam';
@@ -17,13 +21,15 @@ export interface CpuAnswer {
   metrics: Array<Partial<ProcessMetrics>>;
   avgWaiting?: number;
   avgTurnaround?: number;
-  executionOrder?: Array<string | null>;
+  executionOrder?: Array<string | null | undefined>;
+  ganttSegments?: GanttSegment[];
 }
 
 export interface PageAnswer {
   pageFaults?: number;
   pageHits?: number;
-  steps?: Array<'H' | 'F'>;
+  steps?: Array<'H' | 'F' | undefined>;
+  framesAfter?: Array<number[] | null | undefined>;
 }
 
 export interface FieldStatus {
@@ -41,6 +47,8 @@ export interface CpuCheckResult {
   firstMismatchTick: number | null;
   reason: string | null;
   reference: SimulationResult;
+  gradingReport: GradingReport;
+  ganttDiagnostics: GanttIntervalDiagnostics | null;
 }
 
 export interface PageCheckResult {
@@ -50,6 +58,15 @@ export interface PageCheckResult {
   firstMismatchStep: number | null;
   reason: string | null;
   reference: PageReplacementResult;
+  gradingReport: GradingReport;
+}
+
+export interface GanttIntervalDiagnostics {
+  expectedIntervals: GanttSegment[];
+  submittedIntervals: GanttSegment[];
+  expectedContextSwitchTicks: number[];
+  submittedContextSwitchTicks: number[];
+  intervalsMatch: boolean;
 }
 
 export interface CpuTicket {
@@ -191,11 +208,86 @@ function findCpuMismatchTick(
   )?.tick ?? 0;
 }
 
+export function normalizeGanttToTicks(
+  segments: GanttSegment[],
+): Array<string | null> {
+  for (const segment of segments) {
+    if (
+      !Number.isInteger(segment.start) ||
+      !Number.isInteger(segment.end) ||
+      segment.start < 0 ||
+      segment.end < segment.start
+    ) {
+      throw new RangeError('Gantt intervals must use non-negative integer ticks');
+    }
+  }
+
+  const end = segments.reduce((latest, segment) => Math.max(latest, segment.end), 0);
+  const ticks: Array<string | null> = Array(end).fill(null);
+  const occupied = Array(end).fill(false) as boolean[];
+
+  for (const segment of segments) {
+    for (let tick = segment.start; tick < segment.end; tick += 1) {
+      if (occupied[tick]) {
+        throw new RangeError(`Overlapping Gantt intervals at tick ${tick}`);
+      }
+      occupied[tick] = true;
+      ticks[tick] = segment.processId;
+    }
+  }
+
+  return ticks;
+}
+
+function intervalsFromTicks(
+  ticks: Array<string | null>,
+): GanttSegment[] {
+  const intervals: GanttSegment[] = [];
+  ticks.forEach((processId, tick) => {
+    const previous = intervals.at(-1);
+    if (previous?.processId === processId && previous.end === tick) {
+      previous.end += 1;
+    } else {
+      intervals.push({ processId, start: tick, end: tick + 1 });
+    }
+  });
+  return intervals;
+}
+
+function contextSwitchTicks(ticks: Array<string | null>): number[] {
+  return ticks.flatMap((processId, tick) =>
+    tick > 0 && processId !== ticks[tick - 1] ? [tick] : [],
+  );
+}
+
+function equalNumberArrays(
+  left: number[] | null | undefined,
+  right: number[] | null | undefined,
+): boolean {
+  return Array.isArray(left) &&
+    Array.isArray(right) &&
+    left.length === right.length &&
+    left.every((value, index) => value === right[index]);
+}
+
+function equalIntervals(
+  left: GanttSegment[],
+  right: GanttSegment[],
+): boolean {
+  return left.length === right.length &&
+    left.every((segment, index) =>
+      segment.processId === right[index].processId &&
+      segment.start === right[index].start &&
+      segment.end === right[index].end,
+    );
+}
+
 export function checkCpuAnswer(
   ticket: CpuTicket,
   answer: CpuAnswer,
 ): CpuCheckResult {
   const fields: FieldStatus[] = [];
+  const gradingCandidates: StepCandidate<Map<string, number>>[] = [];
   let firstMismatchTick: number | null = null;
   let reason: string | null = null;
 
@@ -255,6 +347,21 @@ export function checkCpuAnswer(
         actual: metric.actual ?? null,
         explanation,
       });
+      gradingCandidates.push({
+        stepIndex: findCpuMismatchTick(ticket.reference, expected.id),
+        referenceStepIndex: findCpuMismatchTick(ticket.reference, expected.id),
+        field: `${expected.id}.${metric.label}`,
+        category: 'metric',
+        expected: metric.expected,
+        actual: Number.isFinite(metric.actual) ? metric.actual! : null,
+        missing: metric.actual === undefined || !Number.isFinite(metric.actual),
+        compare: () => {
+          if (metric.actual === metric.expected) return 'exact';
+          return correct ? 'equivalent' : 'mismatch';
+        },
+        createsDivergentState: false,
+        reason: explanation,
+      });
 
       if (!correct && firstMismatchTick === null) {
         firstMismatchTick = findCpuMismatchTick(ticket.reference, expected.id);
@@ -299,28 +406,151 @@ export function checkCpuAnswer(
         ? `${average.label} рассчитано верно`
         : `${average.label} = ${average.expected.toFixed(2)} с точностью до 0.01`,
     });
-  }
-
-  if (answer.executionOrder) {
-    const expectedOrder = ticket.reference.ganttSegments
-      .filter((segment, index, segments) =>
-        index === 0 || segment.processId !== segments[index - 1].processId,
-      )
-      .map((segment) => segment.processId)
-      .filter((id): id is string => id !== null);
-    const correct = answer.executionOrder.every(
-      (id, index) => id === expectedOrder[index],
-    ) && answer.executionOrder.length === expectedOrder.length;
-    fields.push({
-      field: 'Порядок выполнения',
-      correct,
-      expected: expectedOrder.join(' → '),
-      actual: answer.executionOrder.join(' → ') || null,
-      explanation: correct
-        ? 'Порядок выполнения совпадает'
-        : `Правильный порядок выполнения: ${expectedOrder.join(' → ')}`,
+    gradingCandidates.push({
+      stepIndex: Math.max(0, ticket.reference.trace.length - 1),
+      referenceStepIndex: Math.max(0, ticket.reference.trace.length - 1),
+      field: average.label,
+      category: 'aggregate',
+      expected: Number(average.expected.toFixed(2)),
+      actual: Number.isFinite(average.actual) ? average.actual! : null,
+      missing: average.actual === undefined || !Number.isFinite(average.actual),
+      compare: () => {
+        if (average.actual === average.expected) return 'exact';
+        return correct ? 'equivalent' : 'mismatch';
+      },
+      createsDivergentState: false,
+      reason: correct
+        ? `${average.label} рассчитано верно`
+        : `${average.label} = ${average.expected.toFixed(2)} с точностью до 0.01`,
     });
   }
+
+  const submittedExecutionOrder =
+    answer.executionOrder ??
+    (answer.ganttSegments
+      ? normalizeGanttToTicks(answer.ganttSegments)
+      : undefined);
+
+  if (submittedExecutionOrder) {
+    const expectedTicks = normalizeGanttToTicks(ticket.reference.ganttSegments);
+    const maxLength = Math.max(
+      expectedTicks.length,
+      submittedExecutionOrder.length,
+    );
+    const remainingBefore = new Map(
+      ticket.processes.map((process) => [process.id, process.burstTime]),
+    );
+    let studentStateKnown = true;
+    let studentCanonicalPrefix = true;
+    const tickStatuses: boolean[] = [];
+
+    for (let tick = 0; tick < maxLength; tick += 1) {
+      const expected = expectedTicks[tick];
+      const actual = submittedExecutionOrder[tick];
+      const hasExpected = tick < expectedTicks.length;
+      const hasActual =
+        tick < submittedExecutionOrder.length && actual !== undefined;
+      const correct = hasExpected && hasActual && actual === expected;
+      tickStatuses.push(correct);
+      const stateBefore = new Map(remainingBefore);
+      const processById = new Map(
+        ticket.processes.map((process) => [process.id, process]),
+      );
+      const actualProcess = actual == null ? undefined : processById.get(actual);
+      gradingCandidates.push({
+        stepIndex: tick,
+        referenceStepIndex: tick,
+        field: `Gantt · тик ${tick}`,
+        category: 'execution_tick',
+        expected: hasExpected ? expected ?? 'IDLE' : null,
+        actual: hasActual ? actual ?? 'IDLE' : null,
+        missing: !hasActual,
+        compare: () =>
+          correct
+            ? 'exact'
+            : 'mismatch',
+        stateBefore: studentStateKnown ? stateBefore : null,
+        counterfactualCheck: (studentState) => {
+          if (!studentState) return 'inconclusive';
+          if (actual == null) {
+            const runnable = ticket.processes.some(
+              (process) =>
+                process.arrivalTime <= tick &&
+                (studentState.get(process.id) ?? 0) > 0,
+            );
+            return runnable ? 'failed' : 'passed';
+          }
+          if (
+            !actualProcess ||
+            actualProcess.arrivalTime > tick ||
+            (studentState.get(actual) ?? 0) <= 0
+          ) {
+            return 'failed';
+          }
+          return 'inconclusive';
+        },
+        createsDivergentState: true,
+        stateMatchesReference:
+          studentCanonicalPrefix && actual === expected && hasExpected,
+        reason: hasExpected
+          ? ticket.reference.trace[tick]?.reason ?? 'Тик отсутствует в эталонной трассе'
+          : 'Лишний тик после завершения эталонной трассы',
+      });
+      fields.push({
+        field: `Gantt · тик ${tick}`,
+        correct,
+        expected: hasExpected ? expected ?? 'IDLE' : '—',
+        actual: hasActual ? actual ?? 'IDLE' : null,
+        explanation: hasExpected
+          ? ticket.reference.trace[tick]?.reason ?? 'Тик отсутствует в эталонной трассе'
+          : 'Лишний тик после завершения эталонной трассы',
+      });
+
+      if (typeof actual === 'string') {
+        remainingBefore.set(
+          actual,
+          (remainingBefore.get(actual) ?? 0) - 1,
+        );
+      }
+      if (!hasActual) studentStateKnown = false;
+      if (!correct) studentCanonicalPrefix = false;
+    }
+
+    const firstWrongTick = tickStatuses.findIndex((status) => !status);
+    if (firstWrongTick >= 0 && firstMismatchTick === null) {
+      firstMismatchTick = firstWrongTick;
+      reason = ticket.reference.trace[firstWrongTick]?.reason ??
+        'В эталонной трассе нет такого тика';
+    }
+  }
+
+  const gradingReport = gradeStepCandidates(
+    'cpu_scheduling',
+    gradingCandidates,
+  );
+  const expectedTicks = normalizeGanttToTicks(ticket.reference.ganttSegments);
+  const submittedTicks =
+  submittedExecutionOrder?.length === expectedTicks.length &&
+  submittedExecutionOrder.every((tick) => tick !== undefined)
+    ? submittedExecutionOrder as Array<string | null>
+    : null;
+  const expectedIntervals = ticket.reference.ganttSegments;
+  const submittedIntervals = answer.ganttSegments ??
+  (submittedTicks ? intervalsFromTicks(submittedTicks) : []);
+  const ganttDiagnostics = submittedExecutionOrder
+    ? {
+        expectedIntervals,
+        submittedIntervals,
+        expectedContextSwitchTicks: contextSwitchTicks(expectedTicks),
+        submittedContextSwitchTicks: submittedTicks
+          ? contextSwitchTicks(submittedTicks)
+          : [],
+        intervalsMatch: equalIntervals(
+          expectedIntervals,
+          submittedIntervals,
+        ),
+      }
+    : null;
 
   const correctFields = fields.filter((field) => field.correct).length;
   return {
@@ -330,6 +560,8 @@ export function checkCpuAnswer(
     firstMismatchTick,
     reason,
     reference: ticket.reference,
+    gradingReport,
+    ganttDiagnostics,
   };
 }
 
@@ -338,6 +570,7 @@ export function checkPageAnswer(
   answer: PageAnswer,
 ): PageCheckResult {
   const fields: FieldStatus[] = [];
+  const gradingCandidates: StepCandidate<number[]>[] = [];
   let firstMismatchStep: number | null = null;
   let reason: string | null = null;
 
@@ -348,6 +581,20 @@ export function checkPageAnswer(
     expected: ticket.reference.pageFaults,
     actual: answer.pageFaults ?? null,
     explanation: faultCorrect
+      ? 'Количество faults рассчитано верно'
+      : `Правильное количество page faults: ${ticket.reference.pageFaults}`,
+  });
+  gradingCandidates.push({
+    stepIndex: Math.max(0, ticket.reference.trace.length - 1),
+    referenceStepIndex: Math.max(0, ticket.reference.trace.length - 1),
+    field: 'Page Faults',
+    category: 'aggregate',
+    expected: ticket.reference.pageFaults,
+    actual: answer.pageFaults ?? null,
+    missing: answer.pageFaults === undefined,
+    compare: () => (faultCorrect ? 'exact' : 'mismatch'),
+    createsDivergentState: false,
+    reason: faultCorrect
       ? 'Количество faults рассчитано верно'
       : `Правильное количество page faults: ${ticket.reference.pageFaults}`,
   });
@@ -362,28 +609,122 @@ export function checkPageAnswer(
       ? 'Количество hits рассчитано верно'
       : `Правильное количество page hits: ${ticket.reference.pageHits}`,
   });
+  gradingCandidates.push({
+    stepIndex: Math.max(0, ticket.reference.trace.length - 1),
+    referenceStepIndex: Math.max(0, ticket.reference.trace.length - 1),
+    field: 'Page Hits',
+    category: 'aggregate',
+    expected: ticket.reference.pageHits,
+    actual: answer.pageHits ?? null,
+    missing: answer.pageHits === undefined,
+    compare: () => (hitCorrect ? 'exact' : 'mismatch'),
+    createsDivergentState: false,
+    reason: hitCorrect
+      ? 'Количество hits рассчитано верно'
+      : `Правильное количество page hits: ${ticket.reference.pageHits}`,
+  });
 
-  if (answer.steps) {
-    ticket.reference.trace.forEach((step, index) => {
-      const expected = step.hit ? 'H' : 'F';
-      const actual = answer.steps?.[index];
-      const correct = actual === expected;
-      fields.push({
-        field: `Шаг ${index + 1}`,
-        correct,
-        expected,
-        actual: actual ?? null,
-        explanation: correct
-          ? `Обращение к странице ${step.page}: ${expected}`
-          : `${step.reason} (ожидалось ${expected}, получено ${actual ?? '—'})`,
-      });
+  let studentFrames: number[] | null = [];
+  let studentStateMatchesReference = true;
+  ticket.reference.trace.forEach((step, index) => {
+    const expected = step.hit ? 'H' : 'F';
+    const actual = answer.steps?.[index];
+    const framesAfter = answer.framesAfter?.[index];
+    const hasFrameSnapshot = Array.isArray(framesAfter);
+    const invalidFrameSnapshot = framesAfter === null;
+    const correct = actual === expected &&
+      !invalidFrameSnapshot &&
+      (!hasFrameSnapshot || equalNumberArrays(framesAfter, step.frames));
+    const explanation = correct
+      ? `Обращение к странице ${step.page}: ${expected}`
+      : `${step.reason} (ожидалось ${expected}, получено ${actual ?? '—'})`;
 
-      if (!correct && firstMismatchStep === null) {
-        firstMismatchStep = step.step;
-        reason = step.reason;
-      }
+    fields.push({
+      field: `Шаг ${index + 1}`,
+      correct,
+      expected,
+      actual: actual ?? null,
+      explanation,
     });
-  }
+
+    if (!correct && firstMismatchStep === null) {
+      firstMismatchStep = step.step;
+      reason = step.reason;
+    }
+
+    const stateBefore = studentFrames ? [...studentFrames] : null;
+    let stateAfter: number[] | null = null;
+    let stateMatchesReference = false;
+    if (hasFrameSnapshot) {
+      stateAfter = [...framesAfter];
+      stateMatchesReference = studentStateMatchesReference &&
+        equalNumberArrays(stateAfter, step.frames);
+    } else if (invalidFrameSnapshot) {
+      stateAfter = null;
+    } else if (stateBefore && actual === 'H' && stateBefore.includes(step.page)) {
+      stateAfter = [...stateBefore];
+      stateMatchesReference = studentStateMatchesReference &&
+        equalNumberArrays(stateAfter, step.frames);
+    } else if (
+      stateBefore &&
+      actual === 'F' &&
+      !stateBefore.includes(step.page) &&
+      stateBefore.length < ticket.frameCount
+    ) {
+      stateAfter = [...stateBefore, step.page];
+      stateMatchesReference = studentStateMatchesReference &&
+        equalNumberArrays(stateAfter, step.frames);
+    } else if (correct && studentStateMatchesReference) {
+      stateAfter = [...step.frames];
+      stateMatchesReference = true;
+    }
+
+    gradingCandidates.push({
+      stepIndex: step.step,
+      referenceStepIndex: step.step,
+      field: `Шаг ${index + 1}`,
+      category: hasFrameSnapshot || invalidFrameSnapshot
+        ? 'frame_state'
+        : 'page_outcome',
+      expected,
+      actual: actual ?? null,
+      missing: actual === undefined || invalidFrameSnapshot,
+      compare: () => (correct ? 'exact' : 'mismatch'),
+      stateBefore,
+      counterfactualCheck: (previousFrames) => {
+        if (!previousFrames) return 'inconclusive';
+        const hitFromStudentState = previousFrames.includes(step.page);
+        if ((actual === 'H') !== hitFromStudentState) return 'failed';
+        if (invalidFrameSnapshot) return 'failed';
+        if (!hasFrameSnapshot) {
+          return actual === 'H' ||
+            previousFrames.length < ticket.frameCount
+            ? 'passed'
+            : 'inconclusive';
+        }
+        return checkFrameTransition(
+          previousFrames,
+          framesAfter,
+          step.page,
+          actual === 'H',
+          ticket.frameCount,
+        );
+      },
+      createsDivergentState: stateAfter
+        ? !stateMatchesReference
+        : !correct,
+      stateMatchesReference,
+      reason: explanation,
+    });
+
+    if (stateAfter) {
+      studentFrames = stateAfter;
+      studentStateMatchesReference = stateMatchesReference;
+    } else {
+      studentFrames = null;
+      studentStateMatchesReference = false;
+    }
+  });
 
   const correctFields = fields.filter((field) => field.correct).length;
   return {
@@ -393,5 +734,50 @@ export function checkPageAnswer(
     firstMismatchStep,
     reason,
     reference: ticket.reference,
+    gradingReport: gradeStepCandidates(
+      'page_replacement',
+      gradingCandidates,
+    ),
   };
+}
+
+function checkFrameTransition(
+  previousFrames: number[],
+  framesAfter: number[] | null | undefined,
+  page: number,
+  hit: boolean,
+  frameCount: number,
+): 'passed' | 'failed' | 'inconclusive' {
+  if (
+    !Array.isArray(framesAfter) ||
+    framesAfter.length > frameCount ||
+    framesAfter.some((frame) => !Number.isInteger(frame) || frame < 0) ||
+    new Set(framesAfter).size !== framesAfter.length ||
+    !framesAfter.includes(page)
+  ) {
+    return 'failed';
+  }
+
+  const previousHasPage = previousFrames.includes(page);
+  if (hit) {
+    return previousHasPage &&
+      previousFrames.length === framesAfter.length &&
+      previousFrames.every((frame, index) => frame === framesAfter[index])
+      ? 'passed'
+      : 'failed';
+  }
+  if (previousHasPage) return 'failed';
+
+  if (previousFrames.length < frameCount) {
+    return framesAfter.length === previousFrames.length + 1 &&
+      previousFrames.every((frame) => framesAfter.includes(frame))
+      ? 'passed'
+      : 'failed';
+  }
+
+  return framesAfter.length === frameCount &&
+    previousFrames.filter((frame) => framesAfter.includes(frame)).length ===
+      frameCount - 1
+    ? 'inconclusive'
+    : 'failed';
 }

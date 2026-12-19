@@ -1,9 +1,9 @@
 # Product and Architecture Roadmap
 
-This roadmap describes planned work for OS Lab Trainer and the EGR6301 exercise
-flow. It is planning documentation only: none of the phases below is implemented
-by this change. Existing scheduling and page-replacement calculations remain the
-source of truth.
+This roadmap tracks work for OS Lab Trainer and the EGR6301 exercise flow.
+Advanced Exercise Grading (P0) has an initial implementation in the core grading
+module and Trainer. The later phases remain planned. Existing scheduling and
+page-replacement calculations remain the source of truth.
 
 ## Priorities and delivery stages
 
@@ -139,6 +139,9 @@ scheduling, frame replacement, metric formulas, or expected traces.
   a separately reviewed policy changes it.
 - The learner sees the root step, cascade depth, counterfactual outcome, and a
   concise explanation without exposing incorrect algorithm math.
+- When a complete student state cannot be reconstructed or validated using the
+  available trace data, dependent work is marked ungraded rather than receiving
+  unsupported cascade credit.
 - Existing core tests and UI flows remain unchanged by the grading release.
 
 ## P1 — Question Bank

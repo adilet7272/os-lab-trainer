@@ -2,10 +2,11 @@
 
 ## Status and scope
 
-This document records the grading policy for Advanced Exercise Grading. It is
-specification only: it does not implement a grader or change the CPU Scheduling
-and Page Replacement algorithms in `src/core/`, existing UI components, or
-current scoring behavior.
+This document records the grading policy for Advanced Exercise Grading. The
+initial implementation lives in `src/core/advancedGrading.ts`,
+`src/core/trainer.ts`, and the Trainer view. The policy does not change the CPU
+Scheduling or Page Replacement algorithms in `src/core/cpuScheduling.ts` and
+`src/core/pageReplacement.ts`.
 
 The existing domain cores remain the single source of truth for canonical
 traces, transitions, and metrics. The grader compares submitted work to those
@@ -121,6 +122,18 @@ transitions. RR comparison must use the configured tie-breaking rule.
 Counterfactual replay must use the existing CPU Scheduling and Page Replacement
 cores as the rule/reference engine. Any helper that tracks submitted student
 state must not implement an alternate version of scheduling or replacement.
+If the submitted trace does not provide enough state to validate a continuation
+with the existing engine, the check is inconclusive and dependent work remains
+ungraded; the grader must not award cascade credit based only on chronological
+position.
+
+The current Trainer captures CPU execution per tick and optional Page
+Replacement frame snapshots. A CPU choice that is runnable but cannot be
+validated against the scheduler's full policy state (including the RR queue and
+quantum state) remains inconclusive. For Page Replacement, a full-frame fault
+after a divergent state remains inconclusive when the submitted state does not
+include enough algorithm-specific replacement metadata. Verifiable hits from
+the learner's frame state can still receive cascade credit.
 
 ### Counterfactual example — FIFO
 
@@ -182,5 +195,5 @@ algorithm configuration and tie-breaking rules.
 - CPU Gantt comparison normalizes to per-tick process/idle entries, ignores
   adjacent same-process segmentation boundaries, and preserves idle ticks.
 - Separate interval/switch diagnostics cannot silently alter primary scoring.
-- Results are deterministic and use existing core traces; no grading algorithm
-  is implemented in this documentation change.
+- Results are deterministic and use existing core traces; the grading layer
+  does not implement a second scheduling or replacement algorithm.
