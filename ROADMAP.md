@@ -30,6 +30,7 @@ type StepVerdict =
   | 'equivalent_match'
   | 'root_cause_error'
   | 'cascading_error'
+  | 'independent_error'
   | 'missing_or_incomplete'
   | 'ungraded_downstream';
 ```
@@ -40,9 +41,9 @@ The per-step result also carries:
 - `rootCauseStepIndex`: zero-based index of the earliest responsible step, or
   `null` when no causal root applies or attribution is not possible;
 - `cascadeDepth`: number of causal links from the root (zero for a root);
-- a `counterfactualStepCheck` outcome: whether the user's step would match if
-  evaluated from the canonical state immediately before it, whether the
-  mismatch persists, or whether the check is not applicable/inconclusive;
+- a `counterfactualStepCheck` outcome: whether the user's step is logically
+  correct from the student's own preceding state, whether the mismatch
+  persists, or whether the check is not applicable/inconclusive;
 - expected and submitted values plus a learner-facing explanation.
 
 Verdict invariants:
@@ -54,10 +55,14 @@ Verdict invariants:
   selected tie-breaking rule.
 - `exact_match` and `equivalent_match` have `rootCauseStepIndex = null` and
   `cascadeDepth = 0`.
-- `root_cause_error`: an independently incorrect decision/state. Its
-  `rootCauseStepIndex` is its own index and its `cascadeDepth` is zero.
+- `root_cause_error`: the first incorrect transition that creates a divergent
+  state responsible for later cascades. Its `rootCauseStepIndex` is its own
+  index and its `cascadeDepth` is zero.
 - `cascading_error`: a downstream mismatch explained by an earlier root. It
-  points to that root and records positive `cascadeDepth`.
+  is logically correct from the student's own preceding state, points to that
+  root, and records positive `cascadeDepth`.
+- `independent_error`: incorrect in the student's own state and not linked to an
+  earlier root or a downstream cascade.
 - `missing_or_incomplete`: a required answer is absent or cannot be evaluated.
   When it is the cause of later unevaluable steps, it references itself as the
   root; those downstream steps point back to it. Otherwise its root index is
@@ -88,12 +93,12 @@ answer.
 1. Traverse candidate mismatches in trace order, using the dependency relation
    between adjacent scheduling or memory states.
 2. For each candidate downstream step, perform a counterfactual check from the
-   canonical reference state before that step, correcting the proposed upstream
-   root while retaining the learner's current decision where applicable.
-3. If the step becomes correct under that counterfactual, classify it as
-   `cascading_error` and link it to the root. If it remains independently wrong,
-   classify it as `root_cause_error`. If the result cannot be established
-   reliably, use `ungraded_downstream` rather than inventing causality.
+   student's own preceding state, not the canonical reference state.
+3. If the step is logically correct from that student state, classify it as
+   `cascading_error` and link it to the root. If it remains wrong and creates a
+   downstream divergence, classify it as `root_cause_error`; otherwise use
+   `independent_error`. If the result cannot be established reliably, use
+   `ungraded_downstream` rather than inventing causality.
 4. A missing root marks only the dependent downstream work ungraded; unrelated
    independently answerable steps remain scoreable.
 
@@ -101,19 +106,29 @@ Counterfactual replay must use the existing CPU Scheduling and Page Replacement
 cores as the canonical transition engines. The grader must not reimplement
 scheduling, frame replacement, metric formulas, or expected traces.
 
-### Scoring policy
+### Scoring policy — Cascade Penalty = 0
 
 - `exact_match` and `equivalent_match` receive full credit.
-- `root_cause_error` and `missing_or_incomplete` receive the normal item
-  deduction.
-- In Exam Mode, `cascading_error` receives a softer, non-zero deduction, exposed
-  as a configurable `cascadePenaltyMultiplier` relative to the normal item
-  deduction. A starting proposal is `0.25`; the course owner should approve the
-  final value before an exam release.
-- `ungraded_downstream` receives no additional deduction, preventing one root
-  error from being charged repeatedly as if every consequence were independent.
+- `root_cause_error`, `independent_error`, and `missing_or_incomplete` receive
+  zero points for that step.
+- `cascading_error` receives full `scoreWeight` only after a successful
+  counterfactual check from the student's own preceding state. No step can earn
+  more than its `scoreWeight`.
+- Correct subsequent steps retain full credit. Cascade Penalty is zero in
+  Practice and Exam modes.
+- `ungraded_downstream` receives no separate deduction and is excluded from the
+  scored denominator until it can be evaluated.
 - Practice Mode shows the full diagnostic and does not hide the correct answer
   after checking.
+
+### CPU Gantt comparison
+
+- The primary comparison expands Gantt blocks into a per-tick execution
+  sequence and preserves every `idle` tick.
+- Adjacent blocks for the same process are equivalent in the primary
+  comparison regardless of their segmentation boundary.
+- Intervals and context-switch moments are checked separately for display or
+  explicitly scored questions; they do not silently change per-tick scoring.
 
 ### Acceptance criteria
 
@@ -156,10 +171,12 @@ Add a timed assessment flow over verified Question Bank tickets and P0 grading.
 - Keep reference answers, traces, and solution explanations hidden until
   submission. For a high-stakes exam, do not ship the answer key to the browser
   before submission; enforce grading and answer release server-side.
-- Freeze submitted answers, calculate a final score using the approved
-  cascade-penalty policy, and record the ticket seed/version.
+- Freeze submitted answers, calculate a final score using the zero cascade
+  penalty policy, and record the ticket seed/version.
 - After submission, provide a post-review with the StepVerdict sequence,
-  root-cause links, counterfactual checks, and correct trace.
+  root-cause links, counterfactual checks, and correct trace. Cascades receive
+  full step credit after the check; root, independent, and missing errors
+  receive zero.
 
 **Exit criteria:** timer and submission states are tested; a learner cannot
 reveal answers before submission through the UI; the final result is
