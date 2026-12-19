@@ -47,3 +47,9 @@ npm run lint
 npm run build
 npm start
 ```
+
+## Деплой в Vercel
+
+Production-деплой запускается автоматически при push в ветку `main`.
+Команда сборки — `npm run build`, каталог вывода — стандартный для Next.js.
+Production URL: https://os-lab-trainer.vercel.app.
