@@ -1,0 +1,195 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+
+import { AlgorithmControls } from '@/components/AlgorithmControls';
+import { GanttChart } from '@/components/GanttChart';
+import { MetricsTable } from '@/components/MetricsTable';
+import { ProcessInputPanel } from '@/components/ProcessInputPanel';
+import { RaceModeView } from '@/components/RaceModeView';
+import { StepPlayer } from '@/components/StepPlayer';
+import { TrainerView } from '@/components/TrainerView';
+import { simulateCpuScheduling } from '@/core/cpuScheduling';
+import type {
+  AlgorithmType,
+  PriorityOrder,
+  ProcessInput,
+  SimulationResult,
+  TieBreakingRule,
+} from '@/core/types';
+
+const initialProcesses: ProcessInput[] = [
+  { id: 'P1', arrivalTime: 0, burstTime: 5, priority: 2 },
+  { id: 'P2', arrivalTime: 1, burstTime: 3, priority: 1 },
+  { id: 'P3', arrivalTime: 2, burstTime: 1, priority: 3 },
+];
+
+export default function Home() {
+  const [processes, setProcesses] = useState(initialProcesses);
+  const [algorithm, setAlgorithm] = useState<AlgorithmType>('FCFS');
+  const [quantum, setQuantum] = useState(2);
+  const [tieBreakingRule, setTieBreakingRule] =
+    useState<TieBreakingRule>('arrival_first');
+  const [priorityOrder, setPriorityOrder] =
+    useState<PriorityOrder>('lower_is_higher');
+  const [raceMode, setRaceMode] = useState(false);
+  const [activeTab, setActiveTab] = useState<'simulator' | 'race' | 'trainer'>('simulator');
+  const [currentTick, setCurrentTick] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const result = useMemo<SimulationResult | null>(() => {
+    try {
+      setError(null);
+      return simulateCpuScheduling(processes, {
+        algorithm,
+        quantum,
+        preemptive: true,
+        tieBreakingRule,
+        priorityOrder,
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Не удалось запустить симуляцию');
+      return null;
+    }
+  }, [processes, algorithm, quantum, tieBreakingRule, priorityOrder]);
+
+  useEffect(() => {
+    setCurrentTick(0);
+    setIsPlaying(false);
+  }, [processes, algorithm, quantum, tieBreakingRule, priorityOrder]);
+
+  useEffect(() => {
+    if (!isPlaying || !result) return;
+    if (currentTick >= result.trace.length - 1) {
+      setIsPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setCurrentTick((tick) => tick + 1), 650);
+    return () => window.clearTimeout(timer);
+  }, [isPlaying, currentTick, result]);
+
+  const raceResults = useMemo<Partial<Record<AlgorithmType, SimulationResult>>>(() => {
+    if (!raceMode) return {};
+    const results: Partial<Record<AlgorithmType, SimulationResult>> = {};
+    for (const candidate of ['FCFS', 'SJF', 'SRTF', 'RR', 'Priority'] as AlgorithmType[]) {
+      try {
+        results[candidate] = simulateCpuScheduling(processes, {
+          algorithm: candidate,
+          quantum,
+          preemptive: candidate === 'Priority',
+          tieBreakingRule,
+          priorityOrder,
+        });
+      } catch {
+        // Invalid process data is reported by the main simulation block.
+      }
+    }
+    return results;
+  }, [raceMode, processes, quantum, tieBreakingRule, priorityOrder]);
+
+  return (
+    <main className="min-h-screen px-3 py-4 sm:px-6 sm:py-6">
+      <div className="mx-auto max-w-[1180px]">
+        <header className="mb-4 flex items-end justify-between gap-3 sm:mb-6">
+          <div>
+            <p className="eyebrow">OS Lab / CPU Scheduler</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-white sm:text-4xl">
+              CPU Tact
+            </h1>
+          </div>
+          {result && (
+            <div className="hidden text-right sm:block">
+              <p className="status-label">Среднее ожидание</p>
+              <p className="mt-1 font-mono text-2xl text-[#36c5bd]">
+                {result.averages.avgWaiting.toFixed(2)}
+              </p>
+            </div>
+          )}
+        </header>
+
+        <nav className="mobile-tabs" aria-label="Разделы">
+          <button
+            type="button"
+            className={activeTab === 'simulator' ? 'active' : ''}
+            onClick={() => setActiveTab('simulator')}
+          >
+            Симулятор и плеер
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'trainer' ? 'active' : ''}
+            onClick={() => setActiveTab('trainer')}
+          >
+            Тренажёр
+          </button>
+          <button
+            type="button"
+            className={activeTab === 'race' ? 'active' : ''}
+            onClick={() => {
+              setActiveTab('race');
+              setRaceMode(true);
+            }}
+          >
+            Сравнение
+          </button>
+        </nav>
+
+        {error && (
+          <div className="error-banner" role="alert">
+            <strong>Проверка данных:</strong> {error}
+          </div>
+        )}
+
+        {activeTab === 'trainer' ? (
+          <TrainerView />
+        ) : activeTab === 'race' ? (
+          <div className="space-y-4">
+            <RaceModeView results={raceResults} />
+            <ProcessInputPanel processes={processes} onChange={setProcesses} />
+          </div>
+        ) : (
+          <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+            <div className="space-y-4">
+              <ProcessInputPanel processes={processes} onChange={setProcesses} />
+              <AlgorithmControls
+                algorithm={algorithm}
+                quantum={quantum}
+                tieBreakingRule={tieBreakingRule}
+                priorityOrder={priorityOrder}
+                raceMode={raceMode}
+                onAlgorithmChange={setAlgorithm}
+                onQuantumChange={setQuantum}
+                onTieBreakingChange={setTieBreakingRule}
+                onPriorityOrderChange={setPriorityOrder}
+                onRaceModeChange={(enabled) => {
+                  setRaceMode(enabled);
+                  if (enabled) setActiveTab('race');
+                }}
+              />
+            </div>
+
+            <div className="min-w-0 space-y-4">
+              {result && (
+                <>
+                  <GanttChart segments={result.ganttSegments} currentTick={currentTick} />
+                  <StepPlayer
+                    trace={result.trace}
+                    currentTick={currentTick}
+                    isPlaying={isPlaying}
+                    onTickChange={(tick) => {
+                      setCurrentTick(tick);
+                      setIsPlaying(false);
+                    }}
+                    onPlayingChange={setIsPlaying}
+                  />
+                  <MetricsTable result={result} />
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
