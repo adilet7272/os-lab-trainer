@@ -741,6 +741,30 @@ export function checkPageAnswer(
   };
 }
 
+export function checkExerciseAnswer(
+  ticket: CpuTicket,
+  answer: CpuAnswer,
+): CpuCheckResult;
+export function checkExerciseAnswer(
+  ticket: PageTicket,
+  answer: PageAnswer,
+): PageCheckResult;
+export function checkExerciseAnswer(
+  ticket: TrainerTicket,
+  answer: CpuAnswer | PageAnswer,
+): CpuCheckResult | PageCheckResult {
+  if (ticket.topic === 'CPU Scheduling') {
+    if (!('metrics' in answer)) {
+      throw new TypeError('CPU Scheduling answer must include a metrics array');
+    }
+    return checkCpuAnswer(ticket, answer);
+  }
+  if ('metrics' in answer) {
+    throw new TypeError('Page Replacement answer cannot contain CPU metrics');
+  }
+  return checkPageAnswer(ticket, answer);
+}
+
 function checkFrameTransition(
   previousFrames: number[],
   framesAfter: number[] | null | undefined,

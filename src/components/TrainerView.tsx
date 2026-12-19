@@ -1,25 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 
-import {
-  checkCpuAnswer,
-  checkPageAnswer,
-  generateTrainerTicket,
-} from '@/core/trainer';
 import { PdfExportButton } from '@/components/PdfExportButton';
+import {
+  addUserQuestionTicket,
+  checkQuestionAnswer,
+  generateSeededQuestionTicket,
+  getVerifiedQuestionTickets,
+  importQuestionTicketJson,
+  materializeQuestionTicket,
+} from '@/core/questionBank';
 import type {
   CpuAnswer,
-  CpuCheckResult,
-  CpuTicket,
   PageAnswer,
-  PageCheckResult,
-  PageTicket,
   TrainerDifficulty,
   TrainerTopic,
   TrainerTicket,
+  CpuCheckResult,
+  PageCheckResult,
 } from '@/core/trainer';
 import type { StepVerdict } from '@/core/gradingTypes';
+import type { QuestionBankTicket } from '@/core/questionBank';
 
 const verdictLabels: Record<StepVerdict, string> = {
   exact_match: 'Верно',
@@ -30,6 +32,7 @@ const verdictLabels: Record<StepVerdict, string> = {
   missing_or_incomplete: 'Пропуск · 0 баллов',
   ungraded_downstream: 'Не оценивается из-за предыдущего шага',
 };
+const DEFAULT_SEED = 'egr6301-demo-001';
 
 function parseFrameInput(value: string): number[] | null | undefined {
   const trimmed = value.trim();
@@ -43,9 +46,21 @@ function parseFrameInput(value: string): number[] | null | undefined {
 export function TrainerView() {
   const [topic, setTopic] = useState<TrainerTopic>('CPU Scheduling');
   const [difficulty, setDifficulty] = useState<TrainerDifficulty>('base');
-  const [ticket, setTicket] = useState<TrainerTicket>(() =>
-    generateTrainerTicket('CPU Scheduling', 'base'),
+  const [activeQuestion, setActiveQuestion] = useState<QuestionBankTicket>(() =>
+    generateSeededQuestionTicket('CPU Scheduling', 'base', DEFAULT_SEED),
   );
+  const [ticket, setTicket] = useState<TrainerTicket>(() =>
+    materializeQuestionTicket(
+      generateSeededQuestionTicket('CPU Scheduling', 'base', DEFAULT_SEED),
+    ),
+  );
+  const [seed, setSeed] = useState(DEFAULT_SEED);
+  const [verifiedTickets] = useState(() => getVerifiedQuestionTickets());
+  const [userTickets, setUserTickets] = useState<QuestionBankTicket[]>([]);
+  const [selectedQuestionId, setSelectedQuestionId] = useState(
+    () => verifiedTickets[0]?.id ?? '',
+  );
+  const [questionBankMessage, setQuestionBankMessage] = useState('');
   const [cpuAnswers, setCpuAnswers] = useState<Record<string, Record<string, number>>>({});
   const [cpuExecutionOrder, setCpuExecutionOrder] = useState<
     Array<string | null | undefined>
@@ -61,9 +76,7 @@ export function TrainerView() {
   >(null);
   const [showReference, setShowReference] = useState(false);
 
-  const newTicket = () => {
-    const next = generateTrainerTicket(topic, difficulty);
-    setTicket(next);
+  const resetAnswers = () => {
     setCpuAnswers({});
     setCpuExecutionOrder([]);
     setAvgWaiting('');
@@ -74,36 +87,113 @@ export function TrainerView() {
     setPageFramesAfter([]);
     setCheckResult(null);
     setShowReference(false);
+  };
+
+  const installQuestion = (question: QuestionBankTicket) => {
+    setActiveQuestion(question);
+    setTicket(materializeQuestionTicket(question));
+    setTopic(question.category);
+    setDifficulty(question.difficulty);
+    setSeed(question.seed);
+    setSelectedQuestionId(
+      question.source === 'seeded' ? '' : question.id,
+    );
+    resetAnswers();
+  };
+
+  const newTicket = () => {
+    if (!seed.trim()) {
+      setQuestionBankMessage('Введите seed, чтобы создать воспроизводимый билет.');
+      return;
+    }
+    const next = generateSeededQuestionTicket(topic, difficulty, seed);
+    installQuestion(next);
+    setQuestionBankMessage(`Билет создан. Seed: ${next.seed}`);
   };
 
   const setNewTopic = (nextTopic: TrainerTopic) => {
-    setTopic(nextTopic);
-    setTicket(generateTrainerTicket(nextTopic, difficulty));
-    setCpuAnswers({});
-    setCpuExecutionOrder([]);
-    setAvgWaiting('');
-    setAvgTurnaround('');
-    setPageFaults('');
-    setPageHits('');
-    setPageSteps([]);
-    setPageFramesAfter([]);
-    setCheckResult(null);
-    setShowReference(false);
+    if (!seed.trim()) {
+      setQuestionBankMessage('Введите seed перед выбором нового билета.');
+      return;
+    }
+    installQuestion(
+      generateSeededQuestionTicket(nextTopic, difficulty, seed),
+    );
+    setQuestionBankMessage('');
   };
 
   const setNewDifficulty = (nextDifficulty: TrainerDifficulty) => {
-    setDifficulty(nextDifficulty);
-    setTicket(generateTrainerTicket(topic, nextDifficulty));
-    setCpuAnswers({});
-    setCpuExecutionOrder([]);
-    setAvgWaiting('');
-    setAvgTurnaround('');
-    setPageFaults('');
-    setPageHits('');
-    setPageSteps([]);
-    setPageFramesAfter([]);
-    setCheckResult(null);
-    setShowReference(false);
+    if (!seed.trim()) {
+      setQuestionBankMessage('Введите seed перед выбором нового билета.');
+      return;
+    }
+    installQuestion(
+      generateSeededQuestionTicket(topic, nextDifficulty, seed),
+    );
+    setQuestionBankMessage('');
+  };
+
+  const loadSelectedQuestion = () => {
+    const selected = [...verifiedTickets, ...userTickets].find(
+      (question) => question.id === selectedQuestionId,
+    );
+    if (!selected) {
+      setQuestionBankMessage('Выберите билет из банка.');
+      return;
+    }
+    installQuestion(selected);
+    setQuestionBankMessage(
+      selected.verification === 'verified'
+        ? `Загружен проверенный билет ${selected.id}.`
+        : `Загружен пользовательский билет ${selected.id}; он не проверен.`,
+    );
+  };
+
+  const importQuestionFile = async (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    let text: string;
+    try {
+      text = await file.text();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'unknown error';
+      setQuestionBankMessage(`Не удалось прочитать файл: ${message}`);
+      input.value = '';
+      return;
+    }
+
+    const imported = importQuestionTicketJson(text);
+    if (!imported.valid) {
+      setQuestionBankMessage(
+        `Импорт отклонён: ${imported.errors.join('; ')}`,
+      );
+      input.value = '';
+      return;
+    }
+
+    const addition = addUserQuestionTicket(
+      [...verifiedTickets, ...userTickets],
+      imported.ticket,
+    );
+    if (!addition.valid) {
+      setQuestionBankMessage(
+        `Билет не добавлен: ${addition.errors.join('; ')}`,
+      );
+      input.value = '';
+      return;
+    }
+
+    setUserTickets((current) => [...current, addition.ticket]);
+    setSelectedQuestionId(addition.ticket.id);
+    installQuestion(addition.ticket);
+    setQuestionBankMessage(
+      `Билет добавлен как непроверенный пользовательский материал: ${addition.ticket.id}.`,
+    );
+    input.value = '';
   };
 
   const updateCpuMetric = (
@@ -155,7 +245,7 @@ export function TrainerView() {
           ? cpuExecutionOrder
           : undefined,
       };
-      setCheckResult(checkCpuAnswer(ticket as CpuTicket, answer));
+      setCheckResult(checkQuestionAnswer(activeQuestion, answer));
     } else {
       const answer: PageAnswer = {
         pageFaults: pageFaults === '' ? undefined : Number(pageFaults),
@@ -169,7 +259,7 @@ export function TrainerView() {
             )
           : undefined,
       };
-      setCheckResult(checkPageAnswer(ticket as PageTicket, answer));
+      setCheckResult(checkQuestionAnswer(activeQuestion, answer));
     }
   };
 
@@ -200,6 +290,15 @@ export function TrainerView() {
           <p className="report-subtitle">OS Lab Trainer</p>
           <section className="report-section">
             <h2>Текущий билет</h2>
+            <p>
+              Ticket ID: {activeQuestion.id} · Seed: {activeQuestion.seed} ·
+              {' '}{activeQuestion.generatorVersion}
+            </p>
+            <p>
+              Статус: {activeQuestion.verification === 'verified'
+                ? 'проверенный'
+                : 'непроверенный пользовательский/генерируемый'}
+            </p>
             {ticket.topic === 'CPU Scheduling' ? (
               <>
                 <p>
@@ -243,7 +342,7 @@ export function TrainerView() {
         </PdfExportButton>
       </div>
       <div className="panel p-3 sm:p-4">
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
+        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]">
           <label className="control-label">
             Тема
             <select
@@ -268,10 +367,95 @@ export function TrainerView() {
               <option value="exam">Экзамен EGR6301</option>
             </select>
           </label>
+          <label className="control-label">
+            Seed
+            <input
+              className="number-input mt-2"
+              type="text"
+              value={seed}
+              onChange={(event) => setSeed(event.target.value)}
+              aria-label="Seed билета"
+            />
+          </label>
           <button type="button" className="new-task-button" onClick={newTicket}>
-            + Новая задача
+            Новая по seed
           </button>
         </div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_auto]">
+          <label className="control-label">
+            Проверенные и пользовательские билеты
+            <select
+              className="number-input mt-2"
+              value={selectedQuestionId}
+              onChange={(event) => setSelectedQuestionId(event.target.value)}
+            >
+              <option value="">Выберите билет из банка</option>
+              {[...verifiedTickets, ...userTickets].map((question) => (
+                <option key={question.id} value={question.id}>
+                  {question.title}
+                  {question.verification === 'verified'
+                    ? ' · проверен'
+                    : ' · пользовательский, непроверен'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="reference-button"
+            onClick={loadSelectedQuestion}
+          >
+            Загрузить билет
+          </button>
+        </div>
+        <details className="mt-3">
+          <summary className="control-label cursor-pointer">
+            Импорт пользовательского билета (.json)
+          </summary>
+          <div className="mt-2 space-y-2">
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={importQuestionFile}
+              aria-label="Импортировать JSON-билет"
+            />
+            <p className="muted text-xs">
+              Schema v1: schemaVersion, id, title, category, difficulty, seed,
+              generatorVersion, source, verification, tags и input.
+              Импортированные билеты всегда помечаются как непроверенные.
+            </p>
+            <details>
+              <summary className="control-label cursor-pointer">
+                Пример JSON-билета
+              </summary>
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-black/20 p-3 text-xs">
+{`{
+  "schemaVersion": 1,
+  "id": "my-cpu-001",
+  "title": "FCFS practice",
+  "category": "CPU Scheduling",
+  "difficulty": "base",
+  "seed": "my-seed-001",
+  "generatorVersion": "user-v1",
+  "source": "user-authored",
+  "verification": "unverified",
+  "tags": ["cpu", "fcfs"],
+  "input": {
+    "algorithm": "FCFS",
+    "processes": [
+      { "id": "P1", "arrivalTime": 0, "burstTime": 3 }
+    ]
+  }
+}`}
+              </pre>
+            </details>
+          </div>
+        </details>
+        {questionBankMessage && (
+          <p className="muted mt-2 text-sm" role="status">
+            {questionBankMessage}
+          </p>
+        )}
       </div>
 
       <div className="panel overflow-hidden">
@@ -283,6 +467,12 @@ export function TrainerView() {
                 ? ticket.algorithm
                 : `${ticket.algorithm} · ${ticket.frameCount} фрейма`}
             </h2>
+            <p className="muted mt-1 text-xs">
+              {activeQuestion.id} · seed {activeQuestion.seed} ·{' '}
+              {activeQuestion.verification === 'verified'
+                ? 'проверенный билет'
+                : 'непроверенный материал'}
+            </p>
           </div>
           {ticket.topic === 'CPU Scheduling' && ticket.algorithm === 'RR' && (
             <span className="tick-badge">

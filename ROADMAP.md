@@ -1,19 +1,20 @@
 # Product and Architecture Roadmap
 
 This roadmap tracks work for OS Lab Trainer and the EGR6301 exercise flow.
-Advanced Exercise Grading (P0) has an initial implementation in the core grading
-module and Trainer. The later phases remain planned. Existing scheduling and
-page-replacement calculations remain the source of truth.
+Advanced Exercise Grading (P0) and Question Bank (P1, Stage 1) have initial
+implementations in the core grading module and Trainer. Exam Mode and the later
+phases remain planned. Existing scheduling and page-replacement calculations
+remain the source of truth.
 
 ## Priorities and delivery stages
 
-| Priority | Stage | Scope | Depends on |
-| --- | --- | --- | --- |
-| P0 | 0 | Advanced Exercise Grading | Existing CPU Scheduling and Page Replacement cores |
-| P1 | 1 | Question Bank | P0 verdict and answer model |
-| P1 | 2 | Exam Mode | P0 grading; verified Question Bank tickets |
-| P2 | 3 | Learning Progress | Stable verdicts, attempt records, and topic tags |
-| P2 | 4 | Academic Expansion | Separate validated core modules for each new topic |
+| Priority | Stage | Scope | Depends on | Status |
+| --- | --- | --- | --- | --- |
+| P0 | 0 | Advanced Exercise Grading | Existing CPU Scheduling and Page Replacement cores | Initial implementation |
+| P1 | 1 | Question Bank | P0 verdict and answer model | Initial implementation |
+| P1 | 2 | Exam Mode | P0 grading; verified Question Bank tickets | Planned |
+| P2 | 3 | Learning Progress | Stable verdicts, attempt records, and topic tags | Planned |
+| P2 | 4 | Academic Expansion | Separate validated core modules for each new topic | Planned |
 
 Stages 1 and 2 share priority P1. The recommended order is to establish
 reproducible, verified questions first, then use them in timed exams.
@@ -149,10 +150,14 @@ scheduling, frame replacement, metric formulas, or expected traces.
 Build a verified EGR6301 bank with topic tags, algorithm, difficulty, input,
 canonical answer, explanation, and provenance/review status.
 
+- Ship curated CPU Scheduling and Page Replacement starter tickets, including
+  the FIFO Belady sequence and an RR tie-breaking case.
+- Validate the versioned ticket schema and mark imported user tickets as
+  unverified regardless of imported metadata.
 - Provide named levels such as Basic and EGR6301 Exam, with progression by
   concepts and input complexity.
-- Support seeded generation. Persist the seed and generator version with every
-  generated ticket so an attempt can be reproduced exactly.
+- Support deterministic seeded generation and display the seed and generator
+  version so a ticket can be reproduced exactly.
 - Generate expected results through the existing pure cores; reviewed
   reference values are test fixtures, not a second production implementation.
 - Allow users to create custom tickets. Validate inputs and distinguish
