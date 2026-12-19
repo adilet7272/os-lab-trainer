@@ -39,11 +39,15 @@ function validateProcesses(processes: ProcessInput[]): ProcessState[] {
       throw new RangeError(`Duplicate process id: ${process.id}`);
     }
     ids.add(process.id);
-    if (!Number.isFinite(process.arrivalTime) || process.arrivalTime < 0) {
-      throw new RangeError(`Arrival time must be non-negative: ${process.id}`);
+    if (!Number.isInteger(process.arrivalTime) || process.arrivalTime < 0) {
+      throw new RangeError(
+        `Arrival time must be a non-negative integer: ${process.id}`,
+      );
     }
-    if (!Number.isFinite(process.burstTime) || process.burstTime < 0) {
-      throw new RangeError(`Burst time must be non-negative: ${process.id}`);
+    if (!Number.isInteger(process.burstTime) || process.burstTime < 0) {
+      throw new RangeError(
+        `Burst time must be a non-negative integer: ${process.id}`,
+      );
     }
     if (process.priority !== undefined && !Number.isFinite(process.priority)) {
       throw new RangeError(`Priority must be finite: ${process.id}`);
@@ -346,7 +350,13 @@ function runSimulation(
       reason = 'Процессор простаивает: процесс поступил, но burstTime равен нулю';
     }
 
-    appendSegment(ganttSegments, running?.id ?? null, tick);
+    const completedWithoutCpuTime =
+      running === null &&
+      readyQueue.length === 0 &&
+      completedCount === states.length;
+    if (!completedWithoutCpuTime) {
+      appendSegment(ganttSegments, running?.id ?? null, tick);
+    }
 
     trace.push({
       tick,
@@ -357,6 +367,10 @@ function runSimulation(
       preemptedProcessId,
       reason,
     });
+
+    if (completedWithoutCpuTime) {
+      break;
+    }
 
     if (running !== null) {
       if (running.firstStart === null) {

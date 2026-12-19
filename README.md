@@ -1,55 +1,74 @@
-# os-lab-trainer
+# OS Lab Trainer
 
-Интерактивный тренажёр по операционным системам для изучения планирования CPU и замещения страниц.
+Мобильный тренажёр по операционным системам: пошаговое планирование CPU,
+замещение страниц, генерация экзаменационных заданий и печатные лабораторные
+отчёты.
+
+**Production:** <https://os-lab-trainer.vercel.app>
 
 ## Возможности
 
-- пошаговая визуализация каждого тика алгоритмов;
-- алгоритмы планирования CPU: FCFS, SJF, SRTF, Round Robin и приоритетное планирование;
-- алгоритмы замещения страниц: FIFO, LRU и OPT;
-- отдельный переключатель tie-breaking для детерминированного выбора в спорных ситуациях;
-- таблицы состояния процессов и кадров памяти на каждом шаге;
-- пошаговые объяснения решений и расчётов;
-- практические задания с автоматической проверкой;
-- экспорт лабораторной работы в PDF.
+- CPU Scheduling: FCFS, SJF, SRTF, Round Robin и приоритетное планирование;
+- per-tick trace, интерактивный плеер, диаграмма Ганта и метрики `CT`, `TAT`,
+  `WT`, `RT`;
+- настройка RR quantum/tie-breaking, порядка приоритетов и сравнение алгоритмов
+  Race Mode;
+- Page Replacement: FIFO, LRU, Optimal и Clock (Second-Chance), сравнение hit/fault
+  и проверка аномалии Белади;
+- Exercise Trainer: случайные базовые и экзаменационные билеты с автопроверкой
+  и разбором первого неверного шага;
+- экспорт отчётов через системную печать браузера в PDF;
+- адаптивная навигация и горизонтальная прокрутка диаграмм/таблиц на телефонах.
 
-## Архитектура
+## Стек
 
-Проект построен на Next.js App Router с TypeScript и Tailwind CSS.
+- Next.js 16 App Router, React 19, TypeScript;
+- Tailwind CSS 4;
+- ESLint 10;
+- Vitest 3 для тестов ядра.
 
-- `src/app/` — маршруты, layout и страницы приложения;
-- `src/core/` — чистое ядро алгоритмов планирования CPU и замещения страниц;
-- `src/core/__tests__/` — unit-тесты граничных случаев чистого ядра;
-- `src/components/` — переиспользуемые UI-компоненты;
-- `src/core/` предоставляет детерминированный trace по каждому тику, не зависящий от React и UI;
-- state и tie-breaking передаются в ядро явными параметрами, что упрощает проверку и повторение расчётов.
+Требуются Node.js 20.9 или новее и npm. Импорты из `src/` используют alias
+`@/*`.
 
-Импорт из директорий `src` использует alias `@/*`.
+## Локальный запуск
 
-## Требования
-
-- Node.js 20.9 или новее;
-- npm.
-
-## Запуск
-
-```powers
+```powershell
+git clone https://github.com/adilet7272/os-lab-trainer.git
+cd os-lab-trainer
 npm install
 npm run dev
 ```
 
-Приложение будет доступно по адресу `http://localhost:3000`.
+Откройте <http://localhost:3000>.
 
-## Проверка и сборка
+Проверки и production-сборка:
 
-```powers
+```powershell
 npm run lint
+npm test
 npm run build
 npm start
 ```
 
-## Деплой в Vercel
+## Структура проекта
 
-Production-деплой запускается автоматически при push в ветку `main`.
-Команда сборки — `npm run build`, каталог вывода — стандартный для Next.js.
-Production URL: https://os-lab-trainer.vercel.app.
+```text
+src/
+  app/                   App Router, страница, layout и стили
+  components/            UI симулятора, плееров, тренажёра и отчётов
+  core/
+    cpuScheduling.ts     FCFS, SJF, SRTF, RR, Priority
+    pageReplacement.ts   FIFO, LRU, Optimal, Clock, Belady
+    trainer.ts           генерация билетов и проверка ответов
+    __tests__/           unit-тесты чистого ядра
+```
+
+Ядра находятся в `src/core/` и не зависят от React. UI использует их результаты,
+включая per-tick trace и метрики.
+
+## Деплой
+
+Существующий проект Vercel подключён к GitHub-репозиторию
+`adilet7272/os-lab-trainer`; production branch — `main`. Push в `main` запускает
+production deployment автоматически. Build command — `npm run build`, Output
+Directory — стандартный для Next.js.

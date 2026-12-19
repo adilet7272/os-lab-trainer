@@ -41,8 +41,14 @@ describe('Page Replacement core', () => {
 
     expect(result.pageFaults).toBe(4);
     expect(result.pageHits).toBe(2);
-    expect(result.trace[4].evictedPage).not.toBeNull();
-    expect(result.trace[4].pointerIndex).not.toBeNull();
+    expect(result.trace[4]).toMatchObject({
+      frames: [4, 2, 3],
+      hit: false,
+      fault: true,
+      evictedPage: 1,
+      pointerIndex: 1,
+    });
+    expect(result.trace[4].reason).toContain('обнулил биты');
   });
 
   it('detects the classic Belady anomaly', () => {
@@ -52,6 +58,27 @@ describe('Page Replacement core', () => {
     expect(result.faultsAtFrameCount).toBe(9);
     expect(result.faultsAtNextFrameCount).toBe(10);
     expect(result.anomalyDetected).toBe(true);
+  });
+
+  it('compares all replacement algorithms on the Belady sequence', () => {
+    const sequence = [3, 2, 1, 0, 3, 2, 4, 3, 2, 1, 0, 4];
+    const cases = [
+      { algorithm: 'FIFO', pageFaults: 9 },
+      { algorithm: 'LRU', pageFaults: 10 },
+      { algorithm: 'Optimal', pageFaults: 7 },
+      { algorithm: 'Clock', pageFaults: 9 },
+    ] as const;
+
+    for (const { algorithm, pageFaults } of cases) {
+      const result = simulatePageReplacement({
+        referenceString: sequence,
+        frameCount: 3,
+        algorithm,
+      });
+
+      expect(result.pageFaults).toBe(pageFaults);
+      expect(result.pageHits).toBe(sequence.length - pageFaults);
+    }
   });
 
   it('returns zero metrics for an empty reference string', () => {
@@ -69,6 +96,9 @@ describe('Page Replacement core', () => {
 
   it('rejects frameCount less than or equal to zero', () => {
     expect(() => fifoPageReplacement([1, 2], 0)).toThrow(
+      'Frame count must be a positive integer',
+    );
+    expect(() => fifoPageReplacement([1, 2], 1.5)).toThrow(
       'Frame count must be a positive integer',
     );
   });

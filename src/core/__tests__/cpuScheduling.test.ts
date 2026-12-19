@@ -66,6 +66,143 @@ describe('CPU scheduling core', () => {
     });
   });
 
+  it('keeps metric formulas consistent across every scheduling algorithm', () => {
+    const algorithms = ['FCFS', 'SJF', 'SRTF', 'RR', 'Priority'] as const;
+
+    for (const algorithm of algorithms) {
+      const result = simulateCpuScheduling(processes, {
+        algorithm,
+        quantum: 2,
+        preemptive: true,
+        tieBreakingRule: 'arrival_first',
+        priorityOrder: 'lower_is_higher',
+      });
+
+      for (const metric of result.metrics) {
+        const firstStart = result.trace.find(
+          (step) => step.runningProcessId === metric.id,
+        )!.tick;
+        expect(metric.turnaroundTime).toBe(
+          metric.completionTime - metric.arrivalTime,
+        );
+        expect(metric.waitingTime).toBe(
+          metric.turnaroundTime - metric.burstTime,
+        );
+        expect(metric.responseTime).toBe(firstStart - metric.arrivalTime);
+      }
+    }
+  });
+
+  it('matches the demonstration results for every algorithm', () => {
+    const cases = [
+      {
+        algorithm: 'FCFS',
+        segments: [['P1', 0, 5], ['P2', 5, 8], ['P3', 8, 9]],
+        metrics: [[5, 5, 0, 0], [8, 7, 4, 4], [9, 7, 6, 6]],
+        averages: [10 / 3, 19 / 3, 10 / 3],
+      },
+      {
+        algorithm: 'SJF',
+        segments: [['P1', 0, 5], ['P3', 5, 6], ['P2', 6, 9]],
+        metrics: [[5, 5, 0, 0], [9, 8, 5, 5], [6, 4, 3, 3]],
+        averages: [8 / 3, 17 / 3, 8 / 3],
+      },
+      {
+        algorithm: 'SRTF',
+        segments: [['P1', 0, 1], ['P2', 1, 2], ['P3', 2, 3], ['P2', 3, 5], ['P1', 5, 9]],
+        metrics: [[9, 9, 4, 0], [5, 4, 1, 0], [3, 1, 0, 0]],
+        averages: [5 / 3, 14 / 3, 0],
+      },
+      {
+        algorithm: 'RR',
+        segments: [['P1', 0, 2], ['P2', 2, 4], ['P3', 4, 5], ['P1', 5, 7], ['P2', 7, 8], ['P1', 8, 9]],
+        metrics: [[9, 9, 4, 0], [8, 7, 4, 1], [5, 3, 2, 2]],
+        averages: [10 / 3, 19 / 3, 1],
+      },
+      {
+        algorithm: 'Priority',
+        segments: [['P1', 0, 1], ['P2', 1, 4], ['P1', 4, 8], ['P3', 8, 9]],
+        metrics: [[8, 8, 3, 0], [4, 3, 0, 0], [9, 7, 6, 6]],
+        averages: [3, 6, 2],
+      },
+    ] as const;
+
+    for (const testCase of cases) {
+      const result = simulateCpuScheduling(processes, {
+        algorithm: testCase.algorithm,
+        quantum: 2,
+        preemptive: true,
+        tieBreakingRule: 'arrival_first',
+        priorityOrder: 'lower_is_higher',
+      });
+
+      expect(result.ganttSegments.map(({ processId, start, end }) => [
+        processId,
+        start,
+        end,
+      ])).toEqual(testCase.segments);
+      expect(result.metrics.map((metric) => [
+        metric.completionTime,
+        metric.turnaroundTime,
+        metric.waitingTime,
+        metric.responseTime,
+      ])).toEqual(testCase.metrics);
+      expect(result.averages.avgWaiting).toBeCloseTo(testCase.averages[0]);
+      expect(result.averages.avgTurnaround).toBeCloseTo(testCase.averages[1]);
+      expect(result.averages.avgResponse).toBeCloseTo(testCase.averages[2]);
+    }
+  });
+
+  it('records SRTF context switches at the preemption boundaries', () => {
+    const result = srtf([
+      { id: 'P1', arrivalTime: 0, burstTime: 4 },
+      { id: 'P2', arrivalTime: 1, burstTime: 1 },
+    ]);
+
+    expect(result.ganttSegments).toEqual([
+      { processId: 'P1', start: 0, end: 1 },
+      { processId: 'P2', start: 1, end: 2 },
+      { processId: 'P1', start: 2, end: 5 },
+    ]);
+    expect(result.metrics).toMatchObject([
+      {
+        id: 'P1',
+        completionTime: 5,
+        turnaroundTime: 5,
+        waitingTime: 1,
+        responseTime: 0,
+      },
+      {
+        id: 'P2',
+        completionTime: 2,
+        turnaroundTime: 1,
+        waitingTime: 0,
+        responseTime: 0,
+      },
+    ]);
+  });
+
+  it('completes zero-burst processes at arrival without extending the Gantt chart', () => {
+    const result = fcfs([{ id: 'Z', arrivalTime: 2, burstTime: 0 }]);
+
+    expect(result.metrics).toMatchObject([
+      {
+        id: 'Z',
+        completionTime: 2,
+        turnaroundTime: 0,
+        waitingTime: 0,
+        responseTime: 0,
+      },
+    ]);
+    expect(result.ganttSegments).toEqual([
+      { processId: null, start: 0, end: 2 },
+    ]);
+    expect(result.trace.at(-1)).toMatchObject({
+      tick: 2,
+      completedThisTick: ['Z'],
+    });
+  });
+
   it('runs non-preemptive SJF', () => {
     const result = sjf([
       { id: 'P1', arrivalTime: 0, burstTime: 7 },
@@ -163,5 +300,14 @@ describe('CPU scheduling core', () => {
     expect(() => fcfs([{ id: 'A', arrivalTime: -1, burstTime: 1 }])).toThrow(
       'non-negative',
     );
+  });
+
+  it('rejects fractional times because scheduling traces use whole ticks', () => {
+    expect(() =>
+      fcfs([{ id: 'P1', arrivalTime: 0.5, burstTime: 1 }]),
+    ).toThrow('Arrival time must be a non-negative integer');
+    expect(() =>
+      fcfs([{ id: 'P1', arrivalTime: 0, burstTime: 1.5 }]),
+    ).toThrow('Burst time must be a non-negative integer');
   });
 });
