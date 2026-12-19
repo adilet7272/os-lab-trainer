@@ -18,6 +18,7 @@
 
 body {
   margin: 0;
+  overflow-x: clip;
   background:
     linear-gradient(rgba(54, 197, 189, 0.025) 1px, transparent 1px),
     linear-gradient(90deg, rgba(54, 197, 189, 0.025) 1px, transparent 1px),
@@ -25,6 +26,16 @@ body {
   background-size: 28px 28px;
   color: var(--foreground);
   font-family: var(--font-geist-sans), Arial, sans-serif;
+}
+
+#print-root {
+  display: none;
+}
+
+.screen-app {
+  width: 100%;
+  min-width: 0;
+  overflow-x: clip;
 }
 
 button,
@@ -510,6 +521,29 @@ select.number-input {
   font-size: 0.78rem;
 }
 
+.pdf-export-button {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid rgba(54, 197, 189, 0.26);
+  border-radius: 8px;
+  background: rgba(54, 197, 189, 0.09);
+  color: #82dcd6;
+  padding: 0 13px;
+  font-size: 0.76rem;
+  font-weight: 800;
+}
+
+.pdf-export-button span {
+  font-size: 1rem;
+}
+
+.print-document {
+  display: none;
+}
+
 .new-task-button,
 .check-button,
 .reference-button {
@@ -887,8 +921,26 @@ select.number-input {
   }
 
   .mobile-tabs button {
+    min-height: 44px;
     padding: 0 2px;
     font-size: 0.62rem;
+  }
+
+  .pdf-export-button,
+  .button-secondary,
+  .preset-button,
+  .race-button,
+  .algorithm-button,
+  .player-button,
+  .new-task-button,
+  .check-button,
+  .reference-button {
+    min-height: 44px;
+  }
+
+  .tick-slider {
+    height: 32px;
+    touch-action: pan-x;
   }
 
   .new-task-button {
@@ -909,6 +961,132 @@ select.number-input {
 
   .page-summary-strip strong {
     font-size: 0.95rem;
+  }
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    background: #fff !important;
+  }
+
+  body {
+    display: block !important;
+    color: #171717 !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+    font-size: 10pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body > * {
+    display: none !important;
+  }
+
+  body > #print-root {
+    display: block !important;
+    position: static !important;
+  }
+
+  .print-document {
+    display: block !important;
+    width: 100%;
+    color: #171717 !important;
+    background: #fff !important;
+    font-family: Arial, Helvetica, sans-serif !important;
+  }
+
+  .print-document * {
+    color: #171717 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .report-title {
+    margin: 0 0 4pt;
+    font-size: 21pt;
+    font-weight: 700;
+  }
+
+  .report-subtitle {
+    margin: 0 0 18pt;
+    color: #555 !important;
+    font-size: 9pt;
+  }
+
+  .report-section {
+    margin: 0 0 16pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-section.report-trace {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  .report-section h2 {
+    margin: 0 0 6pt;
+    border-bottom: 1px solid #bbb;
+    padding-bottom: 4pt;
+    font-size: 12pt;
+  }
+
+  .report-section p {
+    margin: 4pt 0;
+    line-height: 1.45;
+  }
+
+  .report-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+  }
+
+  .report-table th,
+  .report-table td {
+    border: 1px solid #bbb;
+    padding: 5pt 6pt;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+
+  .report-table th {
+    background: #eee !important;
+    font-weight: 700;
+  }
+
+  .report-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .report-formulas {
+    margin-top: 8pt !important;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 9pt;
+  }
+
+  .report-gantt {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5pt;
+  }
+
+  .report-gantt span {
+    border: 1px solid #888;
+    border-radius: 3pt;
+    padding: 4pt 6pt;
+    font-size: 8pt;
   }
 }
 

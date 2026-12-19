@@ -7,6 +7,7 @@ import {
   checkPageAnswer,
   generateTrainerTicket,
 } from '@/core/trainer';
+import { PdfExportButton } from '@/components/PdfExportButton';
 import type {
   CpuAnswer,
   CpuCheckResult,
@@ -128,6 +129,54 @@ export function TrainerView() {
 
   return (
     <section className="space-y-4">
+      <div className="flex justify-end">
+        <PdfExportButton>
+          <h1 className="report-title">Лабораторный отчёт · Тренажёр</h1>
+          <p className="report-subtitle">OS Lab Trainer</p>
+          <section className="report-section">
+            <h2>Текущий билет</h2>
+            {ticket.topic === 'CPU Scheduling' ? (
+              <>
+                <p>
+                  Тема: CPU Scheduling · Сложность: {ticket.difficulty === 'base' ? 'Базовый' : 'Экзамен EGR6301'}
+                </p>
+                <p>
+                  Алгоритм: {ticket.algorithm}
+                  {ticket.algorithm === 'RR' && ` · квант ${ticket.quantum} · ${ticket.tieBreakingRule}`}
+                </p>
+                <p>
+                  Процессы: {ticket.processes.map((process) =>
+                    `${process.id}(AT ${process.arrivalTime}, BT ${process.burstTime}, PRI ${process.priority ?? '—'})`,
+                  ).join('; ')}
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Тема: Page Replacement · Сложность: {ticket.difficulty === 'base' ? 'Базовый' : 'Экзамен EGR6301'}
+                </p>
+                <p>
+                  Алгоритм: {ticket.algorithm} · Фреймы: {ticket.frameCount}
+                </p>
+                <p>Строка обращений: {ticket.referenceString.join(', ')}</p>
+              </>
+            )}
+          </section>
+          <section className="report-section">
+            <h2>Проверка</h2>
+            <p>
+              {checkResult
+                ? `Счёт: ${checkResult.correctFields}/${checkResult.totalFields} полей верно`
+                : 'Ответ ещё не проверен'}
+            </p>
+            {mismatchText && checkResult?.reason && (
+              <p>
+                Последний разбор ошибки ({mismatchText}): {checkResult.reason}
+              </p>
+            )}
+          </section>
+        </PdfExportButton>
+      </div>
       <div className="panel p-3 sm:p-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
           <label className="control-label">

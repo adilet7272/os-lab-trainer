@@ -6,6 +6,7 @@ import { AlgorithmControls } from '@/components/AlgorithmControls';
 import { GanttChart } from '@/components/GanttChart';
 import { MetricsTable } from '@/components/MetricsTable';
 import { PageReplacementView } from '@/components/PageReplacementView';
+import { PdfExportButton } from '@/components/PdfExportButton';
 import { ProcessInputPanel } from '@/components/ProcessInputPanel';
 import { RaceModeView } from '@/components/RaceModeView';
 import { StepPlayer } from '@/components/StepPlayer';
@@ -92,7 +93,7 @@ export default function Home() {
   }, [raceMode, processes, quantum, tieBreakingRule, priorityOrder]);
 
   return (
-    <main className="min-h-screen px-3 py-4 sm:px-6 sm:py-6">
+    <main className="screen-app min-h-screen px-3 py-4 sm:px-6 sm:py-6">
       <div className="mx-auto max-w-[1180px]">
         <header className="mb-4 flex items-end justify-between gap-3 sm:mb-6">
           <div>
@@ -109,6 +110,75 @@ export default function Home() {
               </p>
             </div>
           )}
+          {(activeTab === 'simulator' || activeTab === 'race') && result && (
+            <PdfExportButton>
+              <h1 className="report-title">Лабораторный отчёт · CPU Scheduling</h1>
+              <p className="report-subtitle">OS Lab Trainer</p>
+              <section className="report-section">
+                <h2>Параметры симуляции</h2>
+                <p>
+                  Алгоритм: <strong>{algorithm}</strong>
+                  {' · '}Tie-breaking: <strong>{tieBreakingRule}</strong>
+                  {' · '}Priority order: <strong>{priorityOrder}</strong>
+                  {' · '}Квант: <strong>{algorithm === 'RR' ? quantum : 'не применяется'}</strong>
+                </p>
+              </section>
+              <section className="report-section">
+                <h2>Процессы</h2>
+                <table className="report-table">
+                  <thead><tr><th>ID</th><th>AT</th><th>BT</th><th>Priority</th></tr></thead>
+                  <tbody>
+                    {processes.map((process) => (
+                      <tr key={process.id}>
+                        <td>{process.id}</td>
+                        <td>{process.arrivalTime}</td>
+                        <td>{process.burstTime}</td>
+                        <td>{process.priority ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+              <section className="report-section">
+                <h2>Диаграмма Ганта</h2>
+                <div className="report-gantt">
+                  {result.ganttSegments.map((segment, index) => (
+                    <span key={`${segment.start}-${index}`}>
+                      {segment.processId ?? 'IDLE'} [{segment.start}–{segment.end}]
+                    </span>
+                  ))}
+                </div>
+              </section>
+              <section className="report-section">
+                <h2>Метрики</h2>
+                <table className="report-table">
+                  <thead><tr><th>Процесс</th><th>CT</th><th>TAT</th><th>WT</th><th>RT</th></tr></thead>
+                  <tbody>
+                    {result.metrics.map((metric) => (
+                      <tr key={metric.id}>
+                        <td>{metric.id}</td>
+                        <td>{metric.completionTime}</td>
+                        <td>{metric.turnaroundTime}</td>
+                        <td>{metric.waitingTime}</td>
+                        <td>{metric.responseTime}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th>Среднее</th><td>—</td>
+                      <td>{result.averages.avgTurnaround.toFixed(2)}</td>
+                      <td>{result.averages.avgWaiting.toFixed(2)}</td>
+                      <td>{result.averages.avgResponse.toFixed(2)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+                <p className="report-formulas">
+                  TAT = CT - AT · WT = TAT - BT · RT = FirstStart - AT
+                </p>
+              </section>
+            </PdfExportButton>
+          )}
         </header>
 
         <nav className="mobile-tabs" aria-label="Разделы">
@@ -117,7 +187,7 @@ export default function Home() {
             className={activeTab === 'simulator' ? 'active' : ''}
             onClick={() => setActiveTab('simulator')}
           >
-            Симулятор
+            CPU
           </button>
           <button
             type="button"

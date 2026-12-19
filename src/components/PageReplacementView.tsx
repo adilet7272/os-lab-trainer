@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { PageComparisonView } from '@/components/PageComparisonView';
+import { PdfExportButton } from '@/components/PdfExportButton';
 import { PageReplacementInput } from '@/components/PageReplacementInput';
 import { PageStepPlayer } from '@/components/PageStepPlayer';
+import { checkBeladyAnomaly } from '@/core/pageReplacement';
 import { simulatePageReplacement } from '@/core/pageReplacement';
 import type {
   PageReplacementAlgorithm,
@@ -51,6 +53,13 @@ export function PageReplacementView() {
       };
     }
   }, [referenceText, frameCount, algorithm]);
+  const belady = useMemo(
+    () =>
+      simulation.referenceString
+        ? checkBeladyAnomaly(simulation.referenceString, frameCount)
+        : null,
+    [simulation, frameCount],
+  );
 
   useEffect(() => {
     setCurrentStep(0);
@@ -85,6 +94,60 @@ export function PageReplacementView() {
       <div className="min-w-0 space-y-4">
         {simulation.result && simulation.referenceString && (
           <>
+            <div className="flex justify-end">
+              <PdfExportButton>
+                <h1 className="report-title">Лабораторный отчёт · Page Replacement</h1>
+                <p className="report-subtitle">OS Lab Trainer</p>
+                <section className="report-section">
+                  <h2>Параметры</h2>
+                  <p>
+                    Строка обращений: <strong>{simulation.referenceString.join(', ')}</strong>
+                  </p>
+                  <p>
+                    Фреймы: <strong>{frameCount}</strong>
+                    {' · '}Алгоритм: <strong>{algorithm}</strong>
+                  </p>
+                </section>
+                <section className="report-section">
+                  <h2>Итоги</h2>
+                  <p>
+                    Запросов: {simulation.result.totalRequests}
+                    {' · '}Faults: {simulation.result.pageFaults}
+                    {' · '}Hits: {simulation.result.pageHits}
+                    {' · '}Hit ratio: {(simulation.result.hitRatio * 100).toFixed(1)}%
+                  </p>
+                  <p>
+                    FIFO: {belady?.faultsAtFrameCount}
+                    {' faults при '}{frameCount} фреймах и{' '}
+                    {belady?.faultsAtNextFrameCount}
+                    {' при '}{frameCount + 1};{' '}
+                    {belady?.anomalyDetected
+                      ? 'аномалия Белади обнаружена'
+                      : 'аномалия Белади не обнаружена'}
+                  </p>
+                </section>
+                <section className="report-section report-trace">
+                  <h2>Trace обращений</h2>
+                  <table className="report-table">
+                    <thead>
+                      <tr><th>Шаг</th><th>Страница</th><th>Результат</th><th>Фреймы</th><th>Вытеснена</th><th>Объяснение</th></tr>
+                    </thead>
+                    <tbody>
+                      {simulation.result.trace.map((step) => (
+                        <tr key={step.step}>
+                          <td>{step.step + 1}</td>
+                          <td>{step.page}</td>
+                          <td>{step.hit ? 'Hit' : 'Fault'}</td>
+                          <td>{step.frames.join(', ')}</td>
+                          <td>{step.evictedPage ?? '—'}</td>
+                          <td>{step.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </section>
+              </PdfExportButton>
+            </div>
             <div className="page-summary-strip">
               <div><span>Requests</span><strong>{simulation.result.totalRequests}</strong></div>
               <div><span>Faults</span><strong className="fault-text">{simulation.result.pageFaults}</strong></div>
